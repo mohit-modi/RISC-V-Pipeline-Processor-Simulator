@@ -19,12 +19,13 @@ struct PipelineRegisters {
     struct IF_ID { uint32_t instr = 0; uint32_t pc = 0; bool valid = false; };
     struct ID_EX { 
         uint32_t pc = 0;
-        uint32_t funct = 0, rs1 = 0, rs2 = 0, rd = 0, imm = 0, opcode = 0;
+        uint32_t rs1 = 0, rs2 = 0, rd = 0, imm = 0, opcode = 0;
         ControlSignals ctrl;
         bool valid = false;
+        bool stall = false;
     };
-    struct EX_MEM { uint32_t alu_result = 0, rs2 = 0, rd = 0, pc = 0; ControlSignals ctrl; bool valid = false; bool is_zero=false;};
-    struct MEM_WB { uint32_t mem_data = 0, alu_result = 0, rd = 0, pc=0; ControlSignals ctrl; bool valid = false; };
+    struct EX_MEM { uint32_t alu_result = 0, rs2 = 0, rd = 0, pc = 0; bool stall=false; ControlSignals ctrl; bool valid = false; bool is_zero=false;};
+    struct MEM_WB { uint32_t mem_data = 0, alu_result = 0, rd = 0, pc=0; bool stall=false; ControlSignals ctrl; bool valid = false; };
     
     IF_ID if_id;
     ID_EX id_ex;
@@ -106,12 +107,12 @@ void setControlSignals(uint32_t instr, ControlSignals& ctrl, uint32_t& opcode) {
             break;
         case 0x67: // jalr
             ctrl.regWrite = true;
-            ctrl.memRead = true;
+            ctrl.memRead = false;  // Fixed
             ctrl.memWrite = false;
             ctrl.aluSrc = 1;
             ctrl.aluOp = 0;
             ctrl.memToReg = 0;
-            ctrl.branch = 0;
+            ctrl.branch = 1;      // Fixed
             break;
 
         case 0x6F: // jal
@@ -121,7 +122,7 @@ void setControlSignals(uint32_t instr, ControlSignals& ctrl, uint32_t& opcode) {
             ctrl.aluSrc = 1;
             ctrl.aluOp = 0;
             ctrl.memToReg = 0;
-            ctrl.branch = 0;
+            ctrl.branch = 1;      // Fixed
             break;
 
         case 0x17: // auipc
@@ -165,6 +166,11 @@ void generateImmediate(uint32_t instr, PipelineRegisters& tempRegs) {
                                  (((instr >> 20) & 0x1) << 11) | (((instr >> 21) & 0x3FF) << 1);
             tempRegs.id_ex.imm = (tempRegs.id_ex.imm & 0x80000) ? (tempRegs.id_ex.imm | 0xFFF00000) : tempRegs.id_ex.imm;
             break;
+        case 0x23: // Store instructions (S-type)
+            tempRegs.id_ex.imm = ((instr >> 25) & 0x7F) << 5 | ((instr >> 7) & 0x1F);
+            // Sign extend
+            tempRegs.id_ex.imm = (tempRegs.id_ex.imm & 0x800) ? (tempRegs.id_ex.imm | 0xFFFFF000) : tempRegs.id_ex.imm;
+            break;                                                                               
     }
 }
 
@@ -193,19 +199,28 @@ private:
         uint32_t rs1 = (instr >> 15) & 0x1F;
         uint32_t rs2 = (instr >> 20) & 0x1F;
 
-        // Instructions that don’t use rs1 or rs2 (e.g., jal) don’t cause stalls
-        bool uses_rs1 = (opcode == 0x13 || opcode == 0x33 || opcode == 0x03 || opcode == 0x63 || opcode == 0x67); // addi, add, lb, beq, jalr
-        bool uses_rs2 = (opcode == 0x33 || opcode == 0x63); // add, beq
+        // Determine which registers are used by this instruction
+        bool uses_rs1 = true;  // Almost all instructions use rs1
+        bool uses_rs2 = false;
+        
+        // Instructions that may not use rs1 or use rs2
+        if (opcode == 0x37 || opcode == 0x17) { // lui, auipc
+            uses_rs1 = false;
+        } else if (opcode == 0x6F) { // jal
+            uses_rs1 = false;
+        } else if (opcode == 0x33 || opcode == 0x63 || opcode == 0x23) { // R-type, branch, store
+            uses_rs2 = true;
+        }
 
         // Check hazard with EX stage
-        if (pipeRegs.id_ex.valid && pipeRegs.id_ex.ctrl.regWrite && pipeRegs.id_ex.rd != 0) {
+        if (pipeRegs.id_ex.valid && !pipeRegs.id_ex.stall && pipeRegs.id_ex.ctrl.regWrite && pipeRegs.id_ex.rd != 0) {
             if ((uses_rs1 && pipeRegs.id_ex.rd == rs1) || (uses_rs2 && pipeRegs.id_ex.rd == rs2)) {
                 return true;
             }
         }
 
         // Check hazard with MEM stage
-        if (pipeRegs.ex_mem.valid && pipeRegs.ex_mem.ctrl.regWrite && pipeRegs.ex_mem.rd != 0) {
+        if (pipeRegs.ex_mem.valid && !pipeRegs.ex_mem.stall && pipeRegs.ex_mem.ctrl.regWrite && pipeRegs.ex_mem.rd != 0) {
             if ((uses_rs1 && pipeRegs.ex_mem.rd == rs1) || (uses_rs2 && pipeRegs.ex_mem.rd == rs2)) {
                 return true;
             }
@@ -246,7 +261,12 @@ private:
         if (is_stall) {
             // Stall: Insert a bubble (NOP) by clearing ID/EX
             tempRegs.id_ex = PipelineRegisters::ID_EX(); // Reset to default (invalid)
+            tempRegs.id_ex.valid = true;
+            tempRegs.id_ex.stall = true;
             return;
+        }
+        else{
+            tempRegs.id_ex.stall=false;
         }
 
         uint32_t instr = pipeRegs.if_id.instr;
@@ -268,6 +288,16 @@ private:
             tempRegs.ex_mem.valid = false;
             return;
         }
+        else if (pipeRegs.id_ex.stall) {
+            tempRegs.ex_mem.valid = true;
+            tempRegs.ex_mem.stall = true;
+            return;
+        }
+        else if(!pipeRegs.id_ex.stall){
+            tempRegs.ex_mem.stall=false;
+        }
+        
+        
         tempRegs.ex_mem.pc = pipeRegs.id_ex.pc;
         tempRegs.ex_mem.rd = pipeRegs.id_ex.rd;
         tempRegs.ex_mem.rs2 = pipeRegs.id_ex.rs2;
@@ -286,7 +316,7 @@ private:
             if (pipeRegs.id_ex.opcode == 0x6F || pipeRegs.id_ex.opcode == 0x67) { // jal, jalr
                 tempRegs.ex_mem.alu_result = pipeRegs.id_ex.pc + 4; // Return address
                 branch_pc = (pipeRegs.id_ex.opcode == 0x6F) ? (pipeRegs.id_ex.pc + pipeRegs.id_ex.imm) : (operand1 + pipeRegs.id_ex.imm);
-            } else if (tempRegs.ex_mem.alu_result == 1) { // beq taken
+            } else if (tempRegs.ex_mem.is_zero) { // beq taken
                 branch_pc = pipeRegs.id_ex.pc + pipeRegs.id_ex.imm;
             }
         }
@@ -299,9 +329,19 @@ private:
             tempRegs.mem_wb.valid = false;
             return;
         }
+        else if(pipeRegs.ex_mem.stall){
+            tempRegs.mem_wb.valid = true;
+            tempRegs.mem_wb.stall=true;
+            return;
+        }
+        else if(!pipeRegs.ex_mem.stall){
+            tempRegs.mem_wb.stall=false;
+        }
+        
         tempRegs.mem_wb.alu_result = pipeRegs.ex_mem.alu_result;
         tempRegs.mem_wb.rd = pipeRegs.ex_mem.rd;
         tempRegs.mem_wb.ctrl = pipeRegs.ex_mem.ctrl;
+        tempRegs.mem_wb.pc = pipeRegs.ex_mem.pc;
 
         if (pipeRegs.ex_mem.ctrl.memRead) {
             tempRegs.mem_wb.mem_data = dataMemory[pipeRegs.ex_mem.alu_result / 4]; // Word-addressable
@@ -317,6 +357,9 @@ private:
         if (!pipeRegs.mem_wb.valid) {
             return; // Nothing to write back, no need to update tempRegs.mem_wb
         }
+        else if(pipeRegs.mem_wb.stall){
+            return;
+        }
 
         if (pipeRegs.mem_wb.ctrl.regWrite) {
             uint32_t writeData = (pipeRegs.mem_wb.ctrl.memToReg) ? pipeRegs.mem_wb.mem_data : pipeRegs.mem_wb.alu_result;
@@ -326,12 +369,55 @@ private:
         }
     }
 
-    // Update pipeline registers from temporary registers
-    void updatePipelineRegisters(PipelineRegisters& tempRegs) {
+    void updatePipelineRegisters(PipelineRegisters& pipeRegs, PipelineRegisters& tempRegs) {
+        
+    
+        // Update pipeline registers
         pipeRegs.if_id = tempRegs.if_id;
         pipeRegs.id_ex = tempRegs.id_ex;
         pipeRegs.ex_mem = tempRegs.ex_mem;
         pipeRegs.mem_wb = tempRegs.mem_wb;
+    
+        // Print post-cycle state: pc, instruction number, and tempRegs
+        cout << "Post-Cycle State:\n";
+        cout << "PC: " << pc/4 +1 << "\n";
+        cout << "IF/ID: ";
+        if (tempRegs.if_id.valid) {
+            cout << (tempRegs.if_id.pc / 4 + 1);
+        } else {
+            cout << "invalid";
+        }
+        cout << "\nID/EX: ";
+        if (tempRegs.id_ex.valid) {
+            if (tempRegs.id_ex.stall) {
+                cout << "noOp";
+            } else {
+                cout << (tempRegs.id_ex.pc / 4 + 1);
+            }
+        } else {
+            cout << "invalid";
+        }
+        cout << "\nEX/MEM: ";
+        if (tempRegs.ex_mem.valid) {
+            if (tempRegs.ex_mem.stall) {
+                cout << "noOp";
+            } else {
+                cout << (tempRegs.ex_mem.pc / 4 + 1);
+            }
+        } else {
+            cout << "invalid";
+        }
+        cout << "\nMEM/WB: ";
+        if (tempRegs.mem_wb.valid) {
+            if (tempRegs.mem_wb.stall) {
+                cout << "noOp";
+            } else {
+                cout << (tempRegs.mem_wb.pc / 4 + 1);
+            }
+        } else {
+            cout << "invalid";
+        }
+        cout << "\n----------------------------------------\n";
     }
 
 public:
@@ -358,27 +444,130 @@ public:
     void simulate(int cycles, ostream& out) {
         vector<vector<string>> pipeline(cycles, vector<string>(instructions.size(), " "));
         PipelineRegisters tempRegs;
+        vector<int> previous_instruction(5, -1); // Store previous instruction index for each stage
 
         for (int cycle = 0; cycle < cycles; cycle++) {
+            cout << "Cycle " << cycle+1 << ":\n";
+
+            // Print current stage instructions from pipeRegs (before update) and update pipeline diagram
+            cout << "Current Stage Instructions (pipeRegs):\n";
+            if(pc/4 < instructions.size()){
+
+                if(previous_instruction[0] == pc/4){
+                    pipeline[cycle][pc / 4] = "-";
+                }
+                else{
+                    pipeline[cycle][pc / 4] = "IF";
+                }
+            }
+            cout << "IF: " << (pc / 4) +1 << "\n"; // IF works on the current pc, no validity check
+            previous_instruction[0] = (pc / 4);
+
+            if (pipeRegs.if_id.valid) {
+                if(previous_instruction[1]==pipeRegs.if_id.pc/4 && pipeRegs.if_id.pc/4 < instructions.size()){
+                    pipeline[cycle][pipeRegs.if_id.pc / 4] = "-";
+                }
+                else if(pipeRegs.if_id.pc/4 < instructions.size()){
+                    pipeline[cycle][pipeRegs.if_id.pc / 4] = "ID";
+                }
+            }
+            cout << "ID: ";
+            if (pipeRegs.if_id.valid) {
+                previous_instruction[1] = (pipeRegs.if_id.pc / 4);
+                cout << (pipeRegs.if_id.pc / 4 + 1);
+            } else {
+                previous_instruction[1] = -1;
+                cout << "invalid";
+            }
+            
+            if (pipeRegs.id_ex.valid && !pipeRegs.id_ex.stall) {
+                if(previous_instruction[2]==pipeRegs.id_ex.pc/4 && pipeRegs.id_ex.pc/4 < instructions.size()){
+                    pipeline[cycle][pipeRegs.id_ex.pc / 4] = "-";
+                }
+                else if(pipeRegs.id_ex.pc/4 < instructions.size()){
+                    pipeline[cycle][pipeRegs.id_ex.pc / 4] = "EX";
+                }
+            }
+
+            cout << "\nEX: ";
+            if (pipeRegs.id_ex.valid) {
+                if (pipeRegs.id_ex.stall) {
+                    previous_instruction[2] = -1;
+                    cout << "noOp";
+                } else {
+                    previous_instruction[2] = (pipeRegs.id_ex.pc / 4);
+                    cout << (pipeRegs.id_ex.pc / 4 + 1);
+                }
+            } else {
+                previous_instruction[2] = -1;
+                cout << "invalid";
+            }
+        
+            if (pipeRegs.ex_mem.valid && !pipeRegs.ex_mem.stall) {
+                if(previous_instruction[3]==pipeRegs.ex_mem.pc/4 && pipeRegs.ex_mem.pc/4 < instructions.size()){
+                    pipeline[cycle][pipeRegs.ex_mem.pc / 4] = "-";
+                }
+                else if(pipeRegs.ex_mem.pc/4 < instructions.size()){
+                    pipeline[cycle][pipeRegs.ex_mem.pc / 4] = "MEM";
+                }
+            }
+
+            cout << "\nMEM: ";
+            if (pipeRegs.ex_mem.valid) {
+                if (pipeRegs.ex_mem.stall) {
+                    previous_instruction[3] = -1;
+                    cout << "noOp";
+                } else {
+                    previous_instruction[3] = (pipeRegs.ex_mem.pc / 4);
+                    cout << (pipeRegs.ex_mem.pc / 4 + 1);
+                }
+            } else {
+                previous_instruction[3] = -1;
+                cout << "invalid";
+            }
+            
+            if(pipeRegs.mem_wb.valid && !pipeRegs.mem_wb.stall){
+                if(previous_instruction[4]==pipeRegs.mem_wb.pc/4 && pipeRegs.mem_wb.pc/4 < instructions.size()){
+                    pipeline[cycle][pipeRegs.mem_wb.pc / 4] = "-";
+                }
+                else if(pipeRegs.mem_wb.pc/4 < instructions.size()){
+                    pipeline[cycle][pipeRegs.mem_wb.pc / 4] = "WB";
+                }
+            }
+
+            cout << "\nWB: ";
+            if (pipeRegs.mem_wb.valid) {
+                if (pipeRegs.mem_wb.stall) {
+                    previous_instruction[4] = -1;
+                    cout << "noOp";
+                } else {
+                    previous_instruction[4] = (pipeRegs.mem_wb.pc / 4);
+                    cout << (pipeRegs.mem_wb.pc / 4 + 1);
+                }
+            } else {
+                previous_instruction[4] = -1;
+                cout << "invalid";
+            }
+            cout << "\n";
+            
+
+
             // Check for stall condition
             is_stall = check_stall(pipeRegs);
 
-            // Execute stages in reverse order (WB first, IF last)
-            writeBack(pipeRegs, tempRegs);
-            memory(pipeRegs, tempRegs);
-            execute(pipeRegs, tempRegs);
-            decode(pipeRegs, tempRegs, is_stall);
-            fetch(pipeRegs, tempRegs, is_stall);
+            cout << "****Stall: " << is_stall << "****\n";
 
-            // Update pipeline diagram
-            if (tempRegs.if_id.valid) pipeline[cycle][tempRegs.if_id.pc / 4] = "IF";
-            if (tempRegs.id_ex.valid) pipeline[cycle][tempRegs.id_ex.pc / 4] = "ID";
-            if (tempRegs.ex_mem.valid) pipeline[cycle][tempRegs.ex_mem.pc / 4] = "EX";
-            if (tempRegs.mem_wb.valid) pipeline[cycle][tempRegs.mem_wb.pc / 4] = "MEM";
-            if (pipeRegs.mem_wb.valid) pipeline[cycle][pipeRegs.mem_wb.pc / 4] = "WB"; // Use pipeRegs for WB to reflect completed write
+            // Execute stages in reverse order (WB first, IF last)
+            fetch(pipeRegs, tempRegs, is_stall);
+            decode(pipeRegs, tempRegs, is_stall);
+            execute(pipeRegs, tempRegs);
+            memory(pipeRegs, tempRegs);
+            writeBack(pipeRegs, tempRegs);
+
 
             // Update pipeline registers
-            updatePipelineRegisters(tempRegs);
+            updatePipelineRegisters(pipeRegs, tempRegs);
+
 
             // Check if pipeline is empty
             if (!pipeRegs.if_id.valid && !pipeRegs.id_ex.valid && !pipeRegs.ex_mem.valid && 
@@ -387,26 +576,24 @@ public:
             }
         }
 
-        // Output pipeline diagram to the provided ostream
         for (int instr = 0; instr < instructions.size(); instr++) {
-            out << instructions[instr];
-            for (int cycle = 0; cycle < cycles; cycle++) {
-                out << ";" << (pipeline[cycle][instr] == " " ? "-" : pipeline[cycle][instr]);
-                if (cycle == cycles - 1 || all_of(pipeline.begin() + cycle + 1, pipeline.end(), 
-                    [&instr](const vector<string>& row) { return row[instr] == " "; })) break;
+            out << instructions[instr]; // Print the instruction string
+            for (int cycle = 0; cycle < pipeline.size(); cycle++) {
+                out << ";" << pipeline[cycle][instr];
             }
             out << endl;
-        }
+        }  
     }
 };
 
 int main(int argc, char* argv[]) {
-    if (argc != 2) {
+    if (argc != 3) {
         cerr << "Usage: " << argv[0] << " <input_file>" << endl;
         return 1;
     }
 
     string inputFile = argv[1];
+    int cycles = stoi(argv[2]);
     ofstream outFile("output.txt");
     if (!outFile.is_open()) {
         cerr << "Error opening output.txt" << endl;
@@ -414,7 +601,7 @@ int main(int argc, char* argv[]) {
     }
 
     NoForwardingProcessor processor(inputFile);
-    processor.simulate(20, outFile); // Simulate for 20 cycles, adjust as needed
+    processor.simulate(cycles, outFile); // Simulate for 20 cycles, adjust as needed
 
     outFile.close();
     return 0;
