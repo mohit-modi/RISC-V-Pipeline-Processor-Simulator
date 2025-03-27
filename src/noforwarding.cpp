@@ -387,7 +387,142 @@ private:
         // } else if (pipeRegs.id_ex.ctrl.aluOp == 1) { // beq
         //     tempRegs.ex_mem.is_zero = (operand1 == operand2);
         // }
+        // uint32_t funct3 = (pipeRegs.id_ex.opcode == 0x33 || pipeRegs.id_ex.opcode == 0x13 || 
+        //                    pipeRegs.id_ex.opcode == 0x63 || pipeRegs.id_ex.opcode == 0x03 || 
+        //                    pipeRegs.id_ex.opcode == 0x23) ? (pipeRegs.if_id.instr >> 12) & 0x7 : 0;
+        // uint32_t funct7 = (pipeRegs.id_ex.opcode == 0x33) ? (pipeRegs.if_id.instr >> 25) & 0x7F : 0;
 
+
+        // Execute based on opcode and ALU control
+    // switch (pipeRegs.id_ex.opcode) {
+    //     case 0x33: // R-type instructions
+    //         switch (funct3) {
+    //             case 0x0: // ADD/SUB
+    //                 if (funct7 == 0x00)
+    //                     tempRegs.ex_mem.alu_result = operand1 + operand2; // ADD
+    //                 else if (funct7 == 0x20)
+    //                     tempRegs.ex_mem.alu_result = operand1 - operand2; // SUB
+    //                 break;
+    //             case 0x1: // SLL (Shift Left Logical)
+    //                 tempRegs.ex_mem.alu_result = operand1 << (operand2 & 0x1F);
+    //                 break;
+    //             case 0x2: // SLT (Set Less Than)
+    //                 tempRegs.ex_mem.alu_result = ((int32_t)operand1 < (int32_t)operand2) ? 1 : 0;
+    //                 break;
+    //             case 0x3: // SLTU (Set Less Than Unsigned)
+    //                 tempRegs.ex_mem.alu_result = (operand1 < operand2) ? 1 : 0;
+    //                 break;
+    //             case 0x4: // XOR
+    //                 tempRegs.ex_mem.alu_result = operand1 ^ operand2;
+    //                 break;
+    //             case 0x5: // SRL/SRA (Shift Right Logical/Arithmetic)
+    //                 if (funct7 == 0x00)
+    //                     tempRegs.ex_mem.alu_result = operand1 >> (operand2 & 0x1F); // SRL
+    //                 else if (funct7 == 0x20)
+    //                     tempRegs.ex_mem.alu_result = (int32_t)operand1 >> (operand2 & 0x1F); // SRA
+    //                 break;
+    //             case 0x6: // OR
+    //                 tempRegs.ex_mem.alu_result = operand1 | operand2;
+    //                 break;
+    //             case 0x7: // AND
+    //                 tempRegs.ex_mem.alu_result = operand1 & operand2;
+    //                 break;
+    //             default:
+    //                 tempRegs.ex_mem.alu_result = 0; // Unknown function
+    //                 break;
+    //         }
+    //         break;
+    //     case 0x13: // I-type instructions (immediate)
+    //         switch (funct3) {
+    //             case 0x0: // ADDI
+    //                 tempRegs.ex_mem.alu_result = operand1 + operand2;
+    //                 break;
+    //             case 0x1: // SLLI
+    //                 tempRegs.ex_mem.alu_result = operand1 << (operand2 & 0x1F);
+    //                 break;
+    //             case 0x2: // SLTI
+    //                 tempRegs.ex_mem.alu_result = ((int32_t)operand1 < (int32_t)operand2) ? 1 : 0;
+    //                 break;
+    //             case 0x3: // SLTIU
+    //                 tempRegs.ex_mem.alu_result = (operand1 < operand2) ? 1 : 0;
+    //                 break;
+    //             case 0x4: // XORI
+    //                 tempRegs.ex_mem.alu_result = operand1 ^ operand2;
+    //                 break;
+    //             case 0x5: // SRLI/SRAI
+    //                 {
+    //                     uint32_t shamt = operand2 & 0x1F;
+    //                     uint32_t shift_type = (pipeRegs.if_id.instr >> 30) & 0x1; // Bit 30 determines shift type
+    //                     if (shift_type == 0)
+    //                         tempRegs.ex_mem.alu_result = operand1 >> shamt; // SRLI
+    //                     else
+    //                         tempRegs.ex_mem.alu_result = (int32_t)operand1 >> shamt; // SRAI
+    //                 }
+    //                 break;
+    //             case 0x6: // ORI
+    //                 tempRegs.ex_mem.alu_result = operand1 | operand2;
+    //                 break;
+    //                 case 0x7: // ANDI
+    //                 tempRegs.ex_mem.alu_result = operand1 & operand2;
+    //                 break;
+    //             default:
+    //                 tempRegs.ex_mem.alu_result = 0;
+    //                 break;
+    //         }
+    //         break;
+            
+    //     case 0x03: // Load instructions
+    //         tempRegs.ex_mem.alu_result = operand1 + operand2; // Address calculation
+    //         break;
+            
+    //     case 0x23: // Store instructions
+    //         tempRegs.ex_mem.alu_result = operand1 + operand2; // Address calculation
+    //         break;
+            
+    //     case 0x63: // Branch instructions
+    //         switch (funct3) {
+    //             case 0x0: // BEQ
+    //                 tempRegs.ex_mem.is_zero = (operand1 == operand2);
+    //                 break;
+    //             case 0x1: // BNE
+    //                 tempRegs.ex_mem.is_zero = (operand1 != operand2);
+    //                 break;
+    //             case 0x4: // BLT
+    //                 tempRegs.ex_mem.is_zero = ((int32_t)operand1 < (int32_t)operand2);
+    //                 break;
+    //             case 0x5: // BGE
+    //                 tempRegs.ex_mem.is_zero = ((int32_t)operand1 >= (int32_t)operand2);
+    //                 break;
+    //             case 0x6: // BLTU
+    //                 tempRegs.ex_mem.is_zero = (operand1 < operand2);
+    //                 break;
+    //                 case 0x7: // BGEU
+    //                 tempRegs.ex_mem.is_zero = (operand1 >= operand2);
+    //                 break;
+    //             default:
+    //                 tempRegs.ex_mem.is_zero = false;
+    //                 break;
+    //         }
+    //         break;
+            
+    //     case 0x37: // LUI
+    //         tempRegs.ex_mem.alu_result = operand2; // Upper immediate directly
+    //         break;
+            
+    //     case 0x67: // JALR
+    //         tempRegs.ex_mem.alu_result = pipeRegs.id_ex.pc + 4; // Return address
+    //         break;
+            
+    //     case 0x6F: // JAL
+    //         tempRegs.ex_mem.alu_result = pipeRegs.id_ex.pc + 4; // Return address
+    //         break;
+            
+    //     default:
+    //         // For undefined instructions
+    //         tempRegs.ex_mem.alu_result = 0;
+    //         break;
+    // }
+        
         tempRegs.ex_mem.valid = true;
     }
 
@@ -414,7 +549,7 @@ private:
         if (pipeRegs.ex_mem.ctrl.memRead) {
             // tempRegs.mem_wb.mem_data = dataMemory[pipeRegs.ex_mem.alu_result / 4]; // Word-addressable
         } else if (pipeRegs.ex_mem.ctrl.memWrite) {
-            // dataMemory[pipeRegs.ex_mem.alu_result / 4] = pipeRegs.ex_mem.rs2;
+            // dataMemory[pipeRegs.ex_mem.alu_result / 4] = registers[pipeRegs.ex_mem.rs2];
         }
         tempRegs.mem_wb.valid = true;
     }
@@ -665,10 +800,10 @@ public:
         for (int instr = 0; instr < instructions.size(); instr++) {
             out << instructions[instr]; // Print the instruction string
             for (int cycle = 0; cycle < pipeline.size(); cycle++) {
-                out << ";" << pipeline[cycle][instr];
+                out << "," << pipeline[cycle][instr];
             }
             out << endl;
-        }  
+        }
     }
 };
 
