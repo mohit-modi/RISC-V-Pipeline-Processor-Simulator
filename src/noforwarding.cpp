@@ -19,7 +19,8 @@ struct PipelineRegisters {
     struct IF_ID { uint32_t instr = 0; uint32_t pc = 0; bool valid = false; bool nop = false;};
     struct ID_EX { 
         uint32_t pc = 0;
-        uint32_t rs1 = 0, rs2 = 0, rd = 0, imm = 0, opcode = 0;
+        uint32_t rs1 = 0, rs2 = 0, rd = 0, opcode = 0;
+        int32_t imm=0;
         ControlSignals ctrl;
         bool valid = false;
         bool stall = false;
@@ -135,31 +136,55 @@ void setControlSignals(uint32_t instr, ControlSignals& ctrl, uint32_t& opcode) {
     }
 }
 
-// Generate immediate value based on instruction type
 void generateImmediate(uint32_t instr, PipelineRegisters& tempRegs) {
+    int32_t imm;
+
     switch (tempRegs.id_ex.opcode) {
-        case 0x13: // addi
-        case 0x03: // lb
-        case 0x67: // jalr
-            tempRegs.id_ex.imm = static_cast<int32_t>(instr >> 20);
-            tempRegs.id_ex.imm = (tempRegs.id_ex.imm & 0x800) ? (tempRegs.id_ex.imm | 0xFFFFF000) : tempRegs.id_ex.imm;
+        case 0x13: // I-type: addi
+        case 0x03: // I-type: lb
+        case 0x67: // I-type: jalr
+            // Extract bits 31:20 and sign-extend to 32 bits
+            imm = static_cast<int32_t>(instr) >> 20;
             break;
-        case 0x63: // beq
-            tempRegs.id_ex.imm = ((instr >> 31) << 12) | (((instr >> 25) & 0x3F) << 5) |
-                                 (((instr >> 8) & 0xF) << 1) | (((instr >> 7) & 0x1) << 11);
-            tempRegs.id_ex.imm = (tempRegs.id_ex.imm & 0x800) ? (tempRegs.id_ex.imm | 0xFFFFF000) : tempRegs.id_ex.imm;
+
+        case 0x23: // S-type: sw
+            // Extract bits 31:25 and 11:7, combine, and sign-extend
+            imm = ((instr >> 25) << 5) |             // imm[11:5]
+                  ((instr >> 7) & 0x1F);             // imm[4:0]
+            imm = static_cast<int32_t>(imm << 20) >> 20; // Sign-extend from bit 11
             break;
-        case 0x6F: // jal
-            tempRegs.id_ex.imm = ((instr >> 31) << 20) | (((instr >> 12) & 0xFF) << 12) |
-                                 (((instr >> 20) & 0x1) << 11) | (((instr >> 21) & 0x3FF) << 1);
-            tempRegs.id_ex.imm = (tempRegs.id_ex.imm & 0x80000) ? (tempRegs.id_ex.imm | 0xFFF00000) : tempRegs.id_ex.imm;
+
+        case 0x63: // B-type: beq
+            // Extract and rearrange bits for B-type immediate
+            imm = ((instr >> 31) << 11) |            // imm[12]
+                  (((instr >> 7) & 0x1) << 10) |     // imm[11]
+                  (((instr >> 25) & 0x3F) << 4) |    // imm[10:5]
+                  (((instr >> 8) & 0xF) << 0);       // imm[4:1]
+            imm <<= 1; // Bit 0 is 0
+            imm = (imm << 19) >> 19; // Sign-extend from bit 12
             break;
-        case 0x23: // Store instructions (S-type)
-            tempRegs.id_ex.imm = ((instr >> 25) & 0x7F) << 5 | ((instr >> 7) & 0x1F);
-            // Sign extend
-            tempRegs.id_ex.imm = (tempRegs.id_ex.imm & 0x800) ? (tempRegs.id_ex.imm | 0xFFFFF000) : tempRegs.id_ex.imm;
-            break;                                                                               
+
+        case 0x6F: // J-type: jal
+            // Extract and rearrange bits for J-type immediate
+            imm = ((instr >> 31) << 19) |            // imm[20]
+                  (((instr >> 12) & 0xFF) << 11) |   // imm[19:12]
+                  (((instr >> 20) & 0x1) << 10) |    // imm[11]
+                  (((instr >> 21) & 0x3FF) << 0);    // imm[10:1]
+            imm <<= 1; // Bit 0 is 0
+            imm = (imm << 11) >> 11; // Sign-extend from bit 20
+            break;
+
+        default:
+            imm = 0; // Default case for unsupported opcodes
+            break;
     }
+
+    // Store the immediate in the pipeline register
+    tempRegs.id_ex.imm = imm;
+
+    // Print the immediate in decimal and hexadecimal for verification
+    cout << "Generated Immediate for " << " (0x" << hex << setw(8) << setfill('0') << (uint32_t)instr << ")" << dec<<" :  "<< imm 
+         << " (0x" << hex << setw(8) << setfill('0') << (uint32_t)imm << ")" << dec << endl;
 }
 
 // No Forwarding Processor
