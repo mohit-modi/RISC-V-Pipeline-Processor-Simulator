@@ -644,7 +644,7 @@ public:
         for (int instr = 0; instr < instructions.size(); instr++) {
             out << instructions[instr]; // Print the instruction string
             for (int cycle = 0; cycle < pipeline.size(); cycle++) {
-                out << "," << pipeline[cycle][instr];
+                out << ";" << pipeline[cycle][instr];
             }
             out << endl;
         }  
@@ -659,7 +659,7 @@ int main(int argc, char* argv[]) {
 
     string inputFile = argv[1];
     int cycles = stoi(argv[2]);
-    ofstream outFile("output.txt");
+    ofstream outFile("../outputfiles/output.txt");
     if (!outFile.is_open()) {
         cerr << "Error opening output.txt" << endl;
         return 1;

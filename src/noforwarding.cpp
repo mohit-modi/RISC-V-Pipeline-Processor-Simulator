@@ -800,7 +800,7 @@ public:
         for (int instr = 0; instr < instructions.size(); instr++) {
             out << instructions[instr]; // Print the instruction string
             for (int cycle = 0; cycle < pipeline.size(); cycle++) {
-                out << "," << pipeline[cycle][instr];
+                out << ";" << pipeline[cycle][instr];
             }
             out << endl;
         }
@@ -809,13 +809,13 @@ public:
 
 int main(int argc, char* argv[]) {
     if (argc != 3) {
-        cerr << "Usage: " << argv[0] << " <input_file>" << endl;
+        cerr << "Usage: " << argv[0] << " <input_file> <cycles>" << endl;
         return 1;
     }
 
     string inputFile = argv[1];
     int cycles = stoi(argv[2]);
-    ofstream outFile("output.txt");
+    ofstream outFile("../outputfiles/output.txt");
     if (!outFile.is_open()) {
         cerr << "Error opening output.txt" << endl;
         return 1;
