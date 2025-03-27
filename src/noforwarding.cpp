@@ -815,7 +815,7 @@ int main(int argc, char* argv[]) {
 
     string inputFile = argv[1];
     int cycles = stoi(argv[2]);
-    ofstream outFile("../outputfiles/output.txt");
+    ofstream outFile("../outputfiles/noforward_out.txt");
     if (!outFile.is_open()) {
         cerr << "Error opening output.txt" << endl;
         return 1;
